@@ -1,0 +1,11 @@
+# Secrets - never save these to git, ever
+.env
+
+# Python junk files that get auto-created when you run code
+__pycache__/
+*.pyc
+venv/
+
+# Data we generate when running the agent (not source code, don't need to save)
+output/
+*.log
