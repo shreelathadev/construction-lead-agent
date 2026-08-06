@@ -1,0 +1,6 @@
+apify-client
+python-dotenv
+google-genai
+gspread
+google-auth
+requests
