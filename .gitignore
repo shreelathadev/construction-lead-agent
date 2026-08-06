@@ -1,5 +1,6 @@
 # Secrets - never save these to git, ever
 .env
+service_account.json
 
 # Python junk files that get auto-created when you run code
 __pycache__/
