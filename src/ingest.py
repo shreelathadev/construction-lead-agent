@@ -1,10 +1,10 @@
 """
 ingest.py
 ---------
-This file's ONE job is to fetch raw construction permit data from Apify,
+This file's ONE job: go fetch raw construction permit data from Apify,
 and save it to disk exactly as we received it (before any cleaning).
 
-Why save the raw version first is bcz, If something goes wrong later while we're
+Why save the raw version first? If something goes wrong later while we're
 organizing/cleaning the data, we can always re-run from this saved file
 instead of paying to fetch it all over again from Apify.
 """
@@ -60,10 +60,12 @@ def fetch_permits_for_cities(cities: list[str], keyword: str, max_results_per_ci
     return all_records
 
 
-def save_raw(records: list[dict]) -> str:
-    """Saves the raw records to a timestamped JSON file in output/."""
+def save_raw(records: list[dict], label: str = "run") -> str:
+    """Saves the raw records to a timestamped JSON file in output/.
+    'label' identifies which client/run this came from, so multiple
+    clients running in the same day don't overwrite each other's files."""
     os.makedirs("output", exist_ok=True)
-    filename = f"output/raw_permits_{datetime.now():%Y%m%d_%H%M%S}.json"
+    filename = f"output/raw_permits_{label}_{datetime.now():%Y%m%d_%H%M%S}.json"
     with open(filename, "w") as f:
         json.dump(records, f, indent=2)
     print(f"Saved raw data to {filename}")

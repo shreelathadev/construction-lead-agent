@@ -1,0 +1,24 @@
+# Client registry - one entry per client Suproc runs this agent for.
+# Real client data goes in config/clients.yaml (NOT committed to git).
+# This file is just the template/example, safe to keep in the repo.
+
+clients:
+  - name: "demo-client"
+    active: true
+    # null = no end date (ongoing). Otherwise "YYYY-MM-DD" - the agent
+    # automatically stops running for a client once this date passes.
+    subscription_end: null
+    cities: ["austin"]
+    keyword: "roof"
+    max_results_per_city: 10
+    google_sheet_id: "REPLACE_WITH_CLIENT_SHEET_ID"
+    slack_webhook_url: "REPLACE_WITH_CLIENT_SLACK_WEBHOOK"
+
+  - name: "another-client-example"
+    active: false   # set to true when this client actually starts
+    subscription_end: "2026-12-31"
+    cities: ["houston"]
+    keyword: "new construction"
+    max_results_per_city: 15
+    google_sheet_id: "REPLACE_WITH_CLIENT_SHEET_ID"
+    slack_webhook_url: "REPLACE_WITH_CLIENT_SLACK_WEBHOOK"
