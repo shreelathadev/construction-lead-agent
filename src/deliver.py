@@ -34,16 +34,39 @@ def ensure_headers(sheet) -> None:
         sheet.insert_row(SHEET_HEADERS, index=1)
 
 
-def push_to_sheet(leads: list[dict]) -> None:
-    """Appends each lead as a new row in the Google Sheet."""
+def push_to_sheet(leads: list[dict], sheet_id: str = None, creds_path: str = None) -> list[dict]:
+    """
+    Appends each lead as a new row in the Google Sheet - but skips any
+    permit that's already in the sheet, so re-running the pipeline on
+    the same data never creates duplicate rows.
+
+    sheet_id / creds_path let a caller (like main.py, running this for
+    a specific client) point at THAT client's own sheet. If not given,
+    falls back to the values in .env - useful for quick manual testing.
+
+    Returns only the leads that were actually NEW (not already present),
+    so the Slack digest can report just what's genuinely new today.
+    """
+    sheet_id = sheet_id or SHEET_ID
+    creds_path = creds_path or GOOGLE_CREDS_PATH
+
     scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-    creds = Credentials.from_service_account_file(GOOGLE_CREDS_PATH, scopes=scopes)
+    creds = Credentials.from_service_account_file(creds_path, scopes=scopes)
     gc = gspread.authorize(creds)
 
-    sheet = gc.open_by_key(SHEET_ID).sheet1
+    sheet = gc.open_by_key(sheet_id).sheet1
     ensure_headers(sheet)
 
+    # Column A holds permit numbers - read them all once, skip the header row
+    existing_permit_numbers = set(sheet.col_values(1)[1:])
+
+    new_leads = []
+    skipped_count = 0
     for lead in leads:
+        if lead["permit_number"] in existing_permit_numbers:
+            skipped_count += 1
+            continue
+
         sheet.append_row([
             lead["permit_number"],
             lead["address"],
@@ -53,12 +76,19 @@ def push_to_sheet(leads: list[dict]) -> None:
             lead["interest_tier"],
             lead["summary"],
         ])
+        existing_permit_numbers.add(lead["permit_number"])
+        new_leads.append(lead)
 
-    print(f"Added {len(leads)} leads to the Google Sheet.")
+    print(f"Added {len(new_leads)} new leads to the Google Sheet ({skipped_count} already existed, skipped).")
+    return new_leads
 
 
-def send_slack_digest(leads: list[dict]) -> None:
-    """Posts a short summary message to Slack with the day's new leads."""
+def send_slack_digest(leads: list[dict], webhook_url: str = None) -> None:
+    """Posts a short summary message to Slack with the day's new leads.
+    webhook_url lets a caller point this at a specific client's channel;
+    falls back to .env for standalone testing."""
+    webhook_url = webhook_url or SLACK_WEBHOOK_URL
+
     if not leads:
         text = "No new high-value construction leads today."
     else:
@@ -70,7 +100,7 @@ def send_slack_digest(leads: list[dict]) -> None:
             )
         text = "\n".join(lines)
 
-    response = requests.post(SLACK_WEBHOOK_URL, json={"text": text})
+    response = requests.post(webhook_url, json={"text": text})
     if response.status_code == 200:
         print("Slack message sent.")
     else:
@@ -79,5 +109,5 @@ def send_slack_digest(leads: list[dict]) -> None:
 
 if __name__ == "__main__":
     leads = load_final_leads()
-    push_to_sheet(leads)
-    send_slack_digest(leads)
+    new_leads = push_to_sheet(leads)
+    send_slack_digest(new_leads)

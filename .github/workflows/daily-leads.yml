@@ -23,15 +23,21 @@ jobs:
       - name: Recreate the Google service account credentials file
         run: echo '${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}' > service_account.json
 
-      - name: Run the pipeline
+      - name: Recreate the client registry
+        run: |
+          mkdir -p config
+          echo "${{ secrets.CLIENTS_YAML }}" > config/clients.yaml
+
+      - name: Run the pipeline for all active clients
         env:
           APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: service_account.json
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: python src/main.py
+
+      - name: Alert internal Slack if this run failed
+        if: failure()
         run: |
-          python src/ingest.py
-          python src/extract.py
-          python src/score.py
-          python src/deliver.py
+          curl -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"Daily Construction Lead Discovery run FAILED. Check the log: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" \
+            "${{ secrets.SUPROC_OPS_SLACK_WEBHOOK_URL }}"
