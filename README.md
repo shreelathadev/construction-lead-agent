@@ -1,87 +1,116 @@
 # Construction Lead Discovery Agent
 
-An AI agent that automatically discovers new construction projects from
-public building permit records and turns them into qualified sales leads
-for material suppliers, contractors, and roofers — so they can reach out
-early, before a competitor even knows the project exists.
+An AI agent that discovers new construction projects from public building
+permit records, judges which ones are genuinely valuable leads, and
+delivers them automatically to clients on a daily schedule.
 
-Built as part of an internship project at Suproc, exploring practical
-AI agent use cases across real business verticals.
+Built as part of an AI Engineering internship at Suproc, under the
+"Automate Real Estate Construction Site Discovery" use case.
+
+**Status: actively hardening the core automated pipeline (Part A) before
+extending the conversational agent layer (Part B) - see "Project status"
+below.**
 
 ## The problem
 
 Suppliers and contractors who want to sell into new construction projects
-usually rely on word-of-mouth or manually browsing city permit listings —
+usually rely on word-of-mouth or manually browsing city permit listings -
 slow, inconsistent, and often too late. Permit descriptions are also
 written as free text ("Express: Re-roofing", "Addition and remodel..."),
-so a plain keyword search can't tell a small repair apart from a
-genuinely valuable project.
+so a plain keyword search can't reliably tell a small repair apart from
+a genuinely valuable project.
 
-## What this agent does
+## What the pipeline does (Part A - the primary deliverable)
 
-1. **Discovers** — pulls newly filed building permits from official city
+1. **Discovers** - pulls newly filed building permits from official city
    open-data sources (via Apify)
-2. **Understands** — an AI model (Google Gemini) reads each permit's raw
-   description and classifies it: project type, a plain-English summary,
-   and an interest tier (high / medium / low), based on actual project
-   scope rather than keyword matching
-3. **Qualifies** — filters out low-value permits (minor repairs), keeping
-   only genuinely valuable leads
-4. **Delivers** — pushes the qualified leads to a Google Sheet and posts
-   a Slack digest
-5. **Runs itself** — a GitHub Actions workflow triggers the full pipeline
-   automatically, on a schedule, with no manual step required
+2. **Pre-filters cheaply** - a rule-based check catches obviously
+   low-value permits *before* spending an AI call on them
+3. **Understands** - for anything the rule isn't confident about, Google
+   Gemini reads the permit's raw description and classifies it: project
+   type, a plain-English summary, and an interest tier (high/medium/low)
+   - judging actual project scope, not keyword matching
+4. **Qualifies** - filters to a client-specific minimum interest tier,
+   ranks the rest, and never re-adds a permit already delivered before
+5. **Expands automatically, within a hard limit** - if a search returns
+   too few qualified leads, the system tries exactly one nearby
+   supported city and is transparent about why - capped so it can never
+   cascade into an unbounded search
+6. **Delivers** - pushes qualified leads to a Google Sheet and posts a
+   Slack digest (skipped entirely if nothing's new)
+7. **Runs itself, for every client** - a GitHub Actions workflow loops
+   through every active client in `config/clients.yaml` daily; one
+   client's failure never blocks the others
+
+This is a **managed service, not self-serve software** - Suproc holds all
+API keys centrally. A client provides only a Google Sheet (shared with
+our service account) and a Slack channel. They never see an API key,
+never run code, never touch configuration.
+
+## Project status
+
+Per direct stakeholder guidance, this project is being developed in two
+sequenced parts:
+
+- **Part A (current focus): the automated, multi-client pipeline above.**
+  Working and tested with 2 simulated clients running independently and
+  correctly isolated. Currently being hardened further: broader city/
+  keyword coverage, tuning the rule pre-filter across more cities,
+  load-testing with more simultaneous clients, and a written client
+  onboarding runbook.
+- **Part B (paused, resume after A is solid): a conversational agent
+  layer** (`src/chat.py`) that takes natural-language requests ("find
+  roofing in Dallas", "only show high-value leads"), decides which
+  backend tool to call, and applies the same safety-capped logic as
+  Part A. Fully built and tested via command line. The natural next
+  step, once resumed, is a real messaging interface (e.g. WhatsApp)
+  instead of a terminal.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Apify actor<br/>scrapes city permit portals] --> B[Raw permit dataset<br/>address, type, valuation, status]
-    B --> C[LLM extraction & scoring<br/>Gemini classifies, summarizes, ranks]
-    C --> D[Qualified leads<br/>filtered by interest tier]
-    D --> E[Delivery<br/>Google Sheet + Slack digest]
-    F[GitHub Actions<br/>daily schedule] -.triggers.-> A
+    CY[config/clients.yaml<br/>scheduled clients] --> GA[GitHub Actions<br/>daily schedule]
+    GA --> MAIN[main.py<br/>runs pipeline per client]
+    MAIN --> ING[ingest.py<br/>Apify permit data]
+    ING --> EXT[extract.py<br/>rule pre-filter + Gemini classify]
+    EXT --> SC[score.py<br/>filter by min_tier, rank]
+    SC --> DEL[deliver.py<br/>Sheet + Slack, deduplicated]
+
+    CHAT[src/chat.py - Part B, paused<br/>natural language input] -.-> ORCH[agent/orchestrator.py]
+    ORCH -.-> TOOLS[agent/tools.py]
+    TOOLS -.-> MAIN
 ```
+
+Part B is dotted intentionally - it's built and working, but not the
+current priority.
 
 ## Tech stack
 
 | Layer | Tool | Why |
 |---|---|---|
-| Data ingestion | [Apify](https://apify.com) | Maintained scraper actors for city open-data permit sources, no need to build/maintain scraping code |
-| AI extraction/scoring | Google Gemini (`gemini-3.5-flash-lite`) | Free tier with no expiry, structured JSON output for reliable field extraction |
+| Data ingestion | Apify | Maintained scraper actors for city open-data permit sources |
+| AI classification | Google Gemini (`gemini-3.5-flash-lite`) | Free tier with no expiry, structured JSON output |
 | Delivery | Google Sheets API, Slack Incoming Webhooks | Puts leads where a real salesperson actually looks |
 | Automation | GitHub Actions | Free, scheduled, versioned alongside the code |
+| Multi-client config | `config/clients.yaml` | Each client's cities/keyword/destinations, independent of API keys |
 
-## Sample output
+## Current scope & honest limitations
 
-A real permit from this pipeline's first run:
-
-> **3905 Cal Rodgers St, Austin** — `addition`, **high interest**
-> "This project involves a second-story addition and extensive interior
-> remodel of a single-family residence, including a new guest room,
-> office, bathroom, roof deck, and stairway."
->
-> *Reasoning: This is a large-scale project involving both a vertical
-> addition and a significant remodel, representing high material demand.*
-
-Notably, this permit's raw description mostly discussed a "roof deck" —
-a plain keyword search would likely have buried it among routine reroof
-permits. The AI correctly identified it as the highest-value lead in
-the batch based on actual project scope.
-
-## Current scope & roadmap
-
-- **Currently configured for Austin, TX** as a proof of concept, searching
-  the keyword "roof" (easily changed in `src/ingest.py`)
-- The underlying data source supports permit records from 47+ US cities;
-  `ingest.py` already accepts a **list** of cities — expanding coverage is
-  a config change, not a rebuild
-- **Known limitation:** this approach depends on a city publishing open
-  permit data online (via the Socrata platform or similar). Many small
-  towns don't publish this data at all, so coverage naturally follows
-  where cities make their records public
-- **Roadmap ideas:** broader multi-city coverage, numeric lead scoring
-  beyond high/medium/low, a simple dashboard for browsing leads visually
+- **United States only.** The data source is public city permit records,
+  mostly via the Socrata open-data platform - this kind of unified,
+  publicly queryable permit data is largely a US phenomenon. Most other
+  countries, including India, have no equivalent single feed; supporting
+  another country would mean a genuinely different data source, not a
+  config change. Flagged to stakeholder for a scope decision.
+- **City coverage within the US**: 40+ cities supported today, with alias
+  resolution (e.g. "New York" -> `nyc`) and nearby-city suggestions for
+  unsupported ones. Still depends on a given city publishing open data at
+  all - some towns simply don't.
+- **Tested at small scale so far** - 2-3 cities, 2 simulated clients.
+  Broader real-world testing is the current focus (see "Project status").
+- **Conversation memory and WhatsApp integration**: intentionally not
+  built yet - part of Part B, currently paused.
 
 ## Setup
 
@@ -93,30 +122,33 @@ source venv/bin/activate   # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Copy `.env.example` to `.env` and fill in your own keys:
-- `APIFY_API_TOKEN` — from apify.com
-- `GEMINI_API_KEY` — free key from aistudio.google.com
-- `GOOGLE_SHEET_ID` — the ID from your Google Sheet's URL
-- `GOOGLE_SERVICE_ACCOUNT_JSON` — path to your Google service account key file
-- `SLACK_WEBHOOK_URL` — from your Slack app's Incoming Webhooks page
+Copy `.env.example` to `.env` and fill in real values. Copy
+`config/clients.example.yaml` to `config/clients.yaml` and add real
+client entries. Neither file is committed to git.
 
-Run the full pipeline:
+Run it:
 ```bash
-python src/ingest.py     # fetch raw permit data
-python src/extract.py    # AI classification
-python src/score.py      # filter and rank
-python src/deliver.py    # push to Sheet + Slack
+python src/main.py
 ```
 
-Or let it run automatically — see `.github/workflows/daily-leads.yml`.
+For daily automation, add the same secrets under the repo's Settings ->
+Secrets and variables -> Actions (see `.github/workflows/daily-leads.yml`
+for exact secret names, including `CLIENTS_YAML`).
+
+To try the paused conversational layer: `python src/chat.py` (needs
+`DEFAULT_SHEET_ID` and `DEFAULT_SLACK_WEBHOOK` in `.env` as a dev/test
+destination).
 
 ## Why these design choices
 
-- **Raw data is always saved before processing** (`output/raw_permits_*.json`)
-  so a bug in later steps never means re-paying to re-fetch data
-- **Rules + AI split for qualification**: cheap deterministic rules could
-  filter obvious noise, with AI judgment reserved for genuinely ambiguous
-  cases — keeping API costs proportional to actual complexity
-- **Model name is not hardcoded logic** — swapping `gemini-3.5-flash-lite`
-  for another model requires changing one line, since the rest of the
-  pipeline only depends on the structured JSON shape, not the model itself
+- **Raw data is always saved before processing** so a bug in later steps
+  never means re-paying to re-fetch data
+- **Rules + AI split for qualification**: cheap deterministic rules filter
+  obvious noise before an AI call is made - the system decides *when* AI
+  is needed, not just what it decides
+- **Expansion logic is deterministic, not LLM-decided**: a fixed, capped
+  rule (not open-ended AI reasoning) decides whether to check a nearby
+  city - a deliberate safety choice for predictable cost and behavior
+- **One client's failure never blocks another's** - the multi-client loop
+  catches errors per client and continues; a Slack alert fires only when
+  the run genuinely fails
