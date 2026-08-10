@@ -150,5 +150,4 @@ destination).
   rule (not open-ended AI reasoning) decides whether to check a nearby
   city - a deliberate safety choice for predictable cost and behavior
 - **One client's failure never blocks another's** - the multi-client loop
-  catches errors per client and continues; a Slack alert fires only when
-  the run genuinely fails
+  catches errors per client and continues.
