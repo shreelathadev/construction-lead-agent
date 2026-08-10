@@ -134,6 +134,7 @@ def classify_permit(record: dict, max_retries: int = 3) -> dict:
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     response_schema=LEAD_SCHEMA,
+                    temperature=0.1,
                 ),
             )
             ai_result = json.loads(response.text)
