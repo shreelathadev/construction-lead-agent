@@ -50,16 +50,39 @@ Read this permit's work description and classify it.
 
 Address: {address}
 Permit type: {permit_type}
+Status: {status}
 Work description: {work_description}
+
+If the status indicates the permit is cancelled, withdrawn, expired, or
+otherwise no longer active, this is NOT a viable lead regardless of the
+project's scope - set interest_tier to "low" and say why in reasoning.
 
 Decide:
 - project_type: what kind of work is this really?
 - summary: one plain-English sentence describing the project
 - interest_tier: how valuable is this as a sales lead?
   (high = new build/addition/major renovation, medium = moderate remodel,
-   low = small repair like a simple reroof)
+   low = small repair like a simple reroof, or a dead/cancelled permit)
 - reasoning: one short sentence on why you picked that tier
 """
+
+# --- Status-based filter (checked FIRST, before anything else) ---
+# Real data showed permits whose status is cancelled/withdrawn still
+# had their description scored as a good lead, because the AI wasn't
+# reliably catching "CANCELLED" buried in a long paragraph. This is a
+# hard rule based on the permit's actual structured status field - far
+# more reliable than hoping the AI notices it in free text, and it's
+# unambiguous enough to be safe to automate (unlike guessing project
+# value from wording).
+INACTIVE_STATUSES = {
+    "cancelled", "canceled", "withdrawn", "expired",
+    "closed", "revoked", "void", "denied", "inactive",
+}
+
+
+def is_inactive_permit(status: str) -> bool:
+    """True if the permit's own status says it's no longer live."""
+    return status.strip().lower() in INACTIVE_STATUSES
 
 # --- Rule-based pre-filter ---
 # Real permit data (from our own test runs) showed a clear pattern: most
@@ -100,8 +123,8 @@ def is_obviously_low_value(description: str) -> bool:
     return any(term in text for term in OBVIOUS_LOW_VALUE_TERMS)
 
 
-def rule_based_lead(record: dict) -> dict:
-    """Builds a lead dict directly from the rule, with no AI call at all."""
+def rule_based_lead(record: dict, reason: str) -> dict:
+    """Builds a lead dict directly from a rule, with no AI call at all."""
     return {
         "permit_number": record.get("permitNumber"),
         "address": record.get("address"),
@@ -110,7 +133,7 @@ def rule_based_lead(record: dict) -> dict:
         "project_type": "minor_repair",
         "interest_tier": "low",
         "summary": record.get("workDescription", "")[:150],
-        "reasoning": "Filtered by rule (simple reroof, no complexity signals) - no AI call needed.",
+        "reasoning": reason,
     }
 
 
@@ -123,6 +146,7 @@ def classify_permit(record: dict, max_retries: int = 3) -> dict:
     prompt = PROMPT_TEMPLATE.format(
         address=record.get("address", "unknown"),
         permit_type=record.get("permitType", "unknown"),
+        status=record.get("status", "unknown"),
         work_description=record.get("workDescription", ""),
     )
 
@@ -169,10 +193,15 @@ def classify_permits(records: list[dict], pace_seconds: float = 4.5) -> list[dic
 
     for record in records:
         description = record.get("workDescription", "")
+        status = record.get("status", "")
 
-        if is_obviously_low_value(description):
+        if is_inactive_permit(status):
+            print(f"  Rule-filtered (dead permit, status={status}): {record.get('address')}")
+            leads.append(rule_based_lead(record, f"Permit status is '{status}' - no longer active, not a viable lead."))
+            rule_filtered_count += 1
+        elif is_obviously_low_value(description):
             print(f"  Rule-filtered (skipped AI): {record.get('address')}")
-            leads.append(rule_based_lead(record))
+            leads.append(rule_based_lead(record, "Filtered by rule (simple reroof, no complexity signals) - no AI call needed."))
             rule_filtered_count += 1
         else:
             print(f"  Classifying with AI: {record.get('address')}")
