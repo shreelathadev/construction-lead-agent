@@ -5,3 +5,6 @@ gspread
 google-auth
 requests
 pyyaml
+flask
+twilio
+gunicorn
