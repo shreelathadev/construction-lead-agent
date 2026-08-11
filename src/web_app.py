@@ -10,6 +10,21 @@ much simpler than the WhatsApp version: no background threads, no
 content templates, just a normal request/response.
 """
 
+import os
+
+# --- Deployment compatibility shim ---
+# Locally, GOOGLE_SERVICE_ACCOUNT_JSON is a file PATH ("service_account.json").
+# On a host like Render, there's no way to upload a real file via the
+# dashboard - so instead the full JSON content gets pasted directly into
+# the environment variable. This detects that case and writes it out to
+# an actual file, BEFORE any other module (which expects a file path)
+# gets imported below.
+_raw_creds = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+if _raw_creds.strip().startswith("{"):
+    with open("service_account.json", "w") as _f:
+        _f.write(_raw_creds)
+    os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"] = "service_account.json"
+
 from flask import Flask, request, jsonify, render_template
 
 from agent.orchestrator import handle_message
